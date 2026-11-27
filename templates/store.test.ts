@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 import type {
@@ -7,8 +7,25 @@ import type {
   StallExtension,
   StallExtensionConfig,
 } from "@use-stall/types";
-import { app, config, ui, utils } from "./src/index";
 import { getDefaultBuildOptions } from "./stall.build";
+
+mock.module("@use-stall/host", () => ({
+  db: {},
+  useLiveQuery: () => undefined,
+  offline_id: () => "",
+  extension: () => ({ id: "", scopes: [] }),
+  customers: {},
+  orders: {},
+  payments: {},
+  fulfillments: {},
+  refunds: {},
+  register: {},
+  reports: {},
+  session: {},
+  can: async () => false,
+}));
+
+const { app, config, ui, utils } = await import("./src/index");
 
 const extension_app: StallExtension = app;
 const extension_config = config as StallExtensionConfig;

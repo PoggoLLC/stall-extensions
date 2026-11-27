@@ -28,9 +28,20 @@ jobs:
       - name: Run tests at root
         run: bun test || echo "No tests found"
 
+      - name: Check every extension
+        run: |
+          for ext in extensions/*/; do
+            [ -f "$ext/package.json" ] || continue
+            python3 .github/scripts/extension-compliance.py \
+              --extension-root "$ext" \
+              --template-root templates
+          done
+
   deploy-to-r2:
     needs: build
     runs-on: ubuntu-latest
+    environment: extensions-release
+    concurrency: extensions-release
     steps:
       - uses: actions/checkout@v4
         with:

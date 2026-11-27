@@ -127,6 +127,11 @@ EOF
       echo "Building asset..."
       bun run build
 
+      echo "Checking the built bundle..."
+      python3 "${COMPLIANCE_SCRIPT}" \
+        --extension-root "$(pwd)" \
+        --template-root "${TEMPLATE_DIR}"
+
       SOURCE_FILE_JS="dist/index.js"
       if [ ! -f "$SOURCE_FILE_JS" ]; then
         echo "❌ Build artifact not found at $SOURCE_FILE_JS."
@@ -191,6 +196,7 @@ EOF
       jq -n \
         --argjson authors "$(jq '.authors // []' "$EXTENSION_JSON")" \
         --argjson keywords "$(jq '.keywords // []' "$EXTENSION_JSON")" \
+        --argjson scopes "$(jq '.scopes // []' "$EXTENSION_JSON")" \
         --arg id "$(jq -r '.id // ""' "$EXTENSION_JSON")" \
         --arg name "$(jq -r '.name // ""' "$EXTENSION_JSON")" \
         --arg description "$(jq -r '.description // ""' "$EXTENSION_JSON")" \
@@ -203,7 +209,8 @@ EOF
           "icon": $icon,
           "version": $version,
           "authors": $authors,
-          "keywords": $keywords
+          "keywords": $keywords,
+          "scopes": $scopes
         }' | curl -X POST "${SYNC_ENDPOINT}" \
           -H "Authorization: Bearer ${EXTENSIONS_GITHUB_KEY}" \
           -H "Content-Type: application/json" \

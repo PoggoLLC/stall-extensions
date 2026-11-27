@@ -20,16 +20,14 @@ const external_modules = [
   "react/jsx-runtime",
   "react/jsx-dev-runtime",
   "sonner",
-  "dexie-react-hooks",
   "framer-motion",
+  "@use-stall/host",
   "@use-stall/icons",
   "@use-stall/ui",
   "@use-stall/types",
-  "@use-stall/core",
   "react-router-dom",
   "zustand",
   "zustand/middleware",
-  "uuid",
 ];
 
 const DEFAULT_SHARED_MODULES: SharedModule[] = (() =>

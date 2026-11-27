@@ -1,17 +1,26 @@
 {
-  "$schema": "https://extensions.stallpos.com/schema/v1/schema.json",
+  "$schema": "https://extensions.stallpos.com/schema/v2/schema.json",
   "id": "extension-template",
   "name": "Extension Template",
   "description": "Starter template for building Stall Flex extensions",
-  "keywords": ["template", "starter", "extension"],
+  "keywords": [
+    "template",
+    "starter",
+    "extension"
+  ],
   "icon": "/assets/template.svg",
   "version": "0.0.1",
-  "authors": ["Stall"],
+  "authors": [
+    "Stall"
+  ],
   "repo": "https://github.com/stall/extension-template",
   "homepage": "https://github.com/stall/extension-template",
   "entrypoint": {
     "id": "template-items",
     "type": "lookup"
   },
+  "scopes": [
+    "products"
+  ],
   "offline_ready": true
 }

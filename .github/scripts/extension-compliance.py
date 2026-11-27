@@ -20,12 +20,10 @@ MAX_HARD_BYTES = 500 * 1024
 
 ALLOWED_PACKAGE_NAMES = {
     "@types/bun",
-    "@use-stall/core",
     "@use-stall/icons",
     "@use-stall/types",
     "@use-stall/ui",
     "chokidar",
-    "dexie-react-hooks",
     "framer-motion",
     "react",
     "react-dom",
@@ -35,6 +33,137 @@ ALLOWED_PACKAGE_NAMES = {
     "uuid",
     "zustand",
 }
+
+
+HOST_MODULES = {
+    "@use-stall/host",
+    "@use-stall/icons",
+    "@use-stall/types",
+    "@use-stall/ui",
+    "framer-motion",
+    "react",
+    "react-dom",
+    "react/jsx-runtime",
+    "react/jsx-dev-runtime",
+    "react-router-dom",
+    "sonner",
+    "zustand",
+    "zustand/middleware",
+}
+
+BUNDLED_MODULES = {"uuid"}
+
+SCOPES = {
+    "locations",
+    "catalog",
+    "products",
+    "variants",
+    "categories",
+    "collections",
+    "inventory",
+    "customers",
+    "orders",
+    "refunds",
+    "payments",
+    "payment_methods",
+    "fulfillments",
+    "fulfillment_methods",
+    "taxes",
+    "sales_channels",
+    "register_sessions",
+    "reports",
+}
+
+BANNED_PATTERNS = {
+    "window": r"\bwindow\s*[.\[)]",
+    "globalThis": r"\bglobalThis\b",
+    "self": r"(?<![\w.$])self\s*\.",
+    "document.cookie": r"\bdocument\s*\.\s*cookie\b",
+    "localStorage": r"\blocalStorage\b",
+    "sessionStorage": r"\bsessionStorage\b",
+    "indexedDB": r"\bindexedDB\b",
+    "fetch": r"(?<![\w.$])fetch\s*\(",
+    "XMLHttpRequest": r"\bXMLHttpRequest\b",
+    "WebSocket": r"\bWebSocket\b",
+    "EventSource": r"\bEventSource\b",
+    "sendBeacon": r"\bsendBeacon\b",
+    "importScripts": r"\bimportScripts\b",
+    "Worker": r"\bnew\s+(Shared)?Worker\b",
+    "eval": r"(?<![\w.$])eval\s*\(",
+    "Function constructor": r"\bnew\s+Function\b|(?<![\w.$])Function\s*\(",
+    "dynamic import": r"(?<![\w.$])import\s*\(",
+    "setTimeout string": r"\bset(Timeout|Interval)\s*\(\s*['\"`]",
+}
+
+IMPORT_PATTERN = re.compile(
+    r"""(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]"""
+)
+
+SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs"}
+
+
+def strip_comments(code: str) -> str:
+    code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
+    return re.sub(r"(?m)(^|[^:'\"`])//.*$", r"\1", code)
+
+
+def source_files(extension_root: Path) -> list[Path]:
+    src = extension_root / "src"
+    return [
+        path
+        for path in src.rglob("*")
+        if path.suffix in SOURCE_SUFFIXES and not path.name.endswith(".test.ts")
+    ]
+
+
+def check_banned(label: str, code: str) -> list[str]:
+    cleaned = strip_comments(code)
+    return [
+        f"{label}: uses {name}"
+        for name, pattern in BANNED_PATTERNS.items()
+        if re.search(pattern, cleaned)
+    ]
+
+
+def check_imports(extension_root: Path, path: Path, code: str) -> list[str]:
+    violations: list[str] = []
+    label = path.relative_to(extension_root)
+    for spec in IMPORT_PATTERN.findall(strip_comments(code)):
+        if spec.startswith(".") or spec.startswith("@/"):
+            continue
+        if spec in HOST_MODULES or spec in BUNDLED_MODULES:
+            continue
+        violations.append(f"{label}: imports '{spec}', which isn't an allowed host module")
+    return violations
+
+
+def check_source(extension_root: Path) -> list[str]:
+    violations: list[str] = []
+    for path in source_files(extension_root):
+        code = path.read_text(encoding="utf-8")
+        violations.extend(check_banned(str(path.relative_to(extension_root)), code))
+        violations.extend(check_imports(extension_root, path, code))
+    return violations
+
+
+def check_scopes(extension_json: dict) -> list[str]:
+    scopes = extension_json.get("scopes")
+    if not isinstance(scopes, list):
+        return ["src/extension.json.scopes must be a list (it may be empty)"]
+    violations: list[str] = []
+    for scope in scopes:
+        name, _, mode = str(scope).partition(":")
+        if name not in SCOPES or mode not in {"", "write"}:
+            violations.append(f"src/extension.json.scopes has unknown scope '{scope}'")
+    if len(set(scopes)) != len(scopes):
+        violations.append("src/extension.json.scopes has duplicates")
+    return violations
+
+
+def check_bundle(dist_file: Path) -> list[str]:
+    code = dist_file.read_text(encoding="utf-8")
+    code = re.sub(r'window\.__STALL_SHARED_MODULES__(\["[^"]+"\])?', "", code)
+    return check_banned("dist/index.js", code)
 
 
 def sha256(path: Path) -> str:
@@ -132,6 +261,8 @@ def check_extension(extension_root: Path, template_root: Path) -> int:
         )
 
     failures.extend(check_dependency_policy(package_json))
+    failures.extend(check_scopes(extension_json))
+    failures.extend(check_source(extension_root))
 
     extension_id = str(extension_json.get("id", "")).strip()
     if not extension_id:
@@ -172,6 +303,7 @@ def check_extension(extension_root: Path, template_root: Path) -> int:
     if not dist_file.exists():
         warnings.append("dist/index.js missing; run bun run build")
     else:
+        failures.extend(check_bundle(dist_file))
         size_bytes = dist_file.stat().st_size
         if size_bytes > MAX_HARD_BYTES:
             failures.append(
