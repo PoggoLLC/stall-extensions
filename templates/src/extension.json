@@ -1,5 +1,4 @@
 {
-  "$schema": "https://extensions.stallpos.com/schema/v2/schema.json",
   "id": "extension-template",
   "name": "Extension Template",
   "description": "Starter template for building Stall Flex extensions",
@@ -13,8 +12,6 @@
   "authors": [
     "Stall"
   ],
-  "repo": "https://github.com/stall/extension-template",
-  "homepage": "https://github.com/stall/extension-template",
   "entrypoint": {
     "id": "template-items",
     "type": "lookup"
@@ -22,5 +19,5 @@
   "scopes": [
     "products"
   ],
-  "offline_ready": true
+  "widgets": []
 }

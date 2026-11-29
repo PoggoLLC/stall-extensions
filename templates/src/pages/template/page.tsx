@@ -4,9 +4,9 @@ import { Button } from "@use-stall/ui";
 import type { RuntimeProps } from "@use-stall/types";
 import { db, useLiveQuery } from "@use-stall/host";
 
-const TemplatePage = ({ item }: RuntimeProps) => {
+const TemplatePage = (_props: RuntimeProps) => {
   const [search_params] = useSearchParams();
-  const item_id = search_params.get("id") ?? item?.id ?? "unknown";
+  const item_id = search_params.get("id") ?? "";
   const product = useLiveQuery(() => db.products.get(item_id), [item_id]);
 
   return (

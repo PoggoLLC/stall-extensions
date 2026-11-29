@@ -6,7 +6,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -52,6 +54,16 @@ HOST_MODULES = {
 }
 
 BUNDLED_MODULES = {"uuid"}
+
+RESERVED_IDS = {"system"}
+
+WIDGET_ID = re.compile(r"^[a-z0-9-]+$")
+WIDGET_TYPES = {"action", "value"}
+CLICK_TYPES = {"none", "navigate", "function"}
+
+APP_LOADER = Path(__file__).with_name("extension-app.ts")
+ICONS_DTS = Path("node_modules/@use-stall/icons/dist/index.d.ts")
+USERS_DTS = Path("node_modules/@use-stall/types/src/users.d.ts")
 
 SCOPES = {
     "locations",
@@ -160,6 +172,146 @@ def check_scopes(extension_json: dict) -> list[str]:
     return violations
 
 
+def icon_names(template_root: Path) -> set[str]:
+    path = template_root / ICONS_DTS
+    if not path.exists():
+        return set()
+    code = path.read_text(encoding="utf-8")
+    names: set[str] = set()
+    for block in re.findall(r"export\s*\{([^}]*)\}", code):
+        for item in block.split(","):
+            name = item.strip()
+            if name.startswith("St") and not name.startswith("type "):
+                names.add(name)
+    return names
+
+
+def union_members(code: str, name: str) -> set[str]:
+    match = re.search(rf"export\s+type\s+{name}\s*=([^;]+);", code)
+    return set(re.findall(r'"([^"]+)"', match.group(1))) if match else set()
+
+
+def permission_parts(template_root: Path) -> tuple[set[str], set[str]]:
+    path = template_root / USERS_DTS
+    if not path.exists():
+        return set(), set()
+    code = path.read_text(encoding="utf-8")
+    return union_members(code, "PermissionModule"), union_members(code, "PermissionAction")
+
+
+def load_app(extension_root: Path) -> tuple[dict, str]:
+    env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
+    try:
+        result = subprocess.run(
+            ["bun", str(APP_LOADER), str(extension_root)],
+            cwd=extension_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {}, str(error)
+    lines = result.stdout.strip().splitlines()
+    if result.returncode != 0 or not lines:
+        detail = (result.stderr.strip().splitlines() or ["no output"])[-1]
+        return {}, detail
+    try:
+        return json.loads(lines[-1]), ""
+    except json.JSONDecodeError:
+        return {}, lines[-1]
+
+
+def check_permission(
+    label: str, value: str, modules: set[str], actions: set[str]
+) -> list[str]:
+    if value == "":
+        return []
+    module, _, action = value.partition(":")
+    if not modules or not actions:
+        return [f"{label}: can't read permission names from {USERS_DTS} in the template"]
+    if module not in modules or action not in actions:
+        return [f"{label}: '{value}' isn't a valid '<module>:<action>' permission"]
+    return []
+
+
+def check_widgets(
+    extension_json: dict, app: dict, template_root: Path
+) -> list[str]:
+    widgets = extension_json.get("widgets")
+    if not isinstance(widgets, list):
+        return ["src/extension.json.widgets must be a list (it may be empty)"]
+
+    violations: list[str] = []
+    icons = icon_names(template_root)
+    modules, actions = permission_parts(template_root)
+    handlers = set(app.get("handlers", []))
+    paths = {f"/{page}" for page in app.get("pages", [])}
+    seen: set[str] = set()
+
+    for index, widget in enumerate(widgets):
+        if not isinstance(widget, dict):
+            violations.append(f"src/extension.json.widgets[{index}] must be an object")
+            continue
+        widget_id = str(widget.get("id", ""))
+        label = f"widget '{widget_id or index}'"
+
+        if not WIDGET_ID.match(widget_id):
+            violations.append(f"{label}: id must match {WIDGET_ID.pattern}")
+        if widget_id in seen:
+            violations.append(f"{label}: id is used more than once")
+        seen.add(widget_id)
+
+        if not str(widget.get("title", "")).strip():
+            violations.append(f"{label}: title is required")
+
+        icon = str(widget.get("icon", ""))
+        if icon and not icons:
+            violations.append(f"{label}: can't read icon names from {ICONS_DTS} in the template")
+        elif icon and icon not in icons:
+            violations.append(f"{label}: icon '{icon}' isn't a @use-stall/icons export")
+
+        widget_type = widget.get("type")
+        if widget_type not in WIDGET_TYPES:
+            violations.append(f"{label}: type must be 'action' or 'value'")
+
+        configs = widget.get("configs") or {}
+        click = configs.get("on_click") or {}
+        click_type = click.get("type")
+        click_value = str(click.get("value", ""))
+        if click_type not in CLICK_TYPES:
+            violations.append(f"{label}: on_click.type must be one of {sorted(CLICK_TYPES)}")
+
+        value_handler = str(configs.get("value_handler", ""))
+        badge_handler = str(configs.get("badge_handler", ""))
+        if widget_type == "value" and not value_handler:
+            violations.append(f"{label}: value widgets need a value_handler")
+        if widget_type == "action" and click_type == "none":
+            violations.append(f"{label}: action widgets need an on_click other than 'none'")
+
+        violations.extend(
+            check_permission(
+                label, str(configs.get("required_permission", "")), modules, actions
+            )
+        )
+
+        names = {"value_handler": value_handler, "badge_handler": badge_handler}
+        if click_type == "function":
+            names["on_click.value"] = click_value
+        for field, name in names.items():
+            if field == "on_click.value" and not name:
+                violations.append(f"{label}: on_click.value must name a handler")
+            elif name and name not in handlers:
+                violations.append(f"{label}: {field} '{name}' isn't in app.handlers")
+
+        if click_type == "navigate" and click_value not in paths:
+            violations.append(
+                f"{label}: on_click.value '{click_value}' must be '/<page id>' of a page in src/app.ts"
+            )
+
+    return violations
+
+
 def check_bundle(dist_file: Path) -> list[str]:
     code = dist_file.read_text(encoding="utf-8")
     code = re.sub(r'window\.__STALL_SHARED_MODULES__(\["[^"]+"\])?', "", code)
@@ -262,11 +414,23 @@ def check_extension(extension_root: Path, template_root: Path) -> int:
 
     failures.extend(check_dependency_policy(package_json))
     failures.extend(check_scopes(extension_json))
-    failures.extend(check_source(extension_root))
+    source_failures = check_source(extension_root)
+    failures.extend(source_failures)
 
     extension_id = str(extension_json.get("id", "")).strip()
     if not extension_id:
         failures.append("src/extension.json.id is required")
+    elif extension_id in RESERVED_IDS:
+        failures.append(f"src/extension.json.id '{extension_id}' is reserved")
+
+    if source_failures:
+        warnings.append("widgets weren't checked against src/app.ts; fix the source violations first")
+    else:
+        app, error = load_app(extension_root)
+        if error:
+            failures.append(f"src/app.ts couldn't be loaded (run bun install): {error}")
+        else:
+            failures.extend(check_widgets(extension_json, app, template_root))
 
     entrypoint = extension_json.get("entrypoint", {})
     entrypoint_id = str((entrypoint or {}).get("id", "")).strip()

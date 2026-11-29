@@ -6,12 +6,11 @@ const app: StallExtension = {
     {
       index: false,
       id: "template-page",
-      title: "Template Page",
-      description: "A starter page for your extension",
       ui: "template_page",
     },
   ],
   lookup: LOOK_UP,
+  handlers: {},
 };
 
 export default app;

@@ -10,7 +10,6 @@ export const LOOK_UP: ExtensionLookupGroup[] = [
   {
     id: "template-items",
     title: "Template Items",
-    description: "Generic lookup group starter",
     data_origin: "local",
     source: "products",
     filters: [],

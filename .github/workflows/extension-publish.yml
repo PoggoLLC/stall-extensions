@@ -28,10 +28,15 @@ jobs:
       - name: Run tests at root
         run: bun test || echo "No tests found"
 
+      - name: Install template dependencies
+        working-directory: templates
+        run: bun install
+
       - name: Check every extension
         run: |
           for ext in extensions/*/; do
             [ -f "$ext/package.json" ] || continue
+            (cd "$ext" && bun install)
             python3 .github/scripts/extension-compliance.py \
               --extension-root "$ext" \
               --template-root templates

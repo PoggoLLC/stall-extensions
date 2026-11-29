@@ -9,19 +9,32 @@ import type {
 } from "@use-stall/types";
 import { getDefaultBuildOptions } from "./stall.build";
 
+const writer = {
+  get: async () => undefined,
+  create: async (row: unknown) => row,
+  update: async () => ({}),
+  delete: async () => {},
+};
+
 mock.module("@use-stall/host", () => ({
   db: {},
   useLiveQuery: () => undefined,
   offline_id: () => "",
   extension: () => ({ id: "", scopes: [] }),
-  customers: {},
-  orders: {},
-  payments: {},
-  fulfillments: {},
-  refunds: {},
-  register: {},
-  reports: {},
-  session: {},
+  customers: writer,
+  orders: writer,
+  payments: writer,
+  fulfillments: writer,
+  refunds: { quote: async () => ({}), create: async () => ({}) },
+  register: { active: async () => null, record: async () => ({}) },
+  reports: { orders: async () => ({}), payments: async () => ({}) },
+  session: {
+    user: () => null,
+    location: () => null,
+    device: () => null,
+    currency: () => "",
+    rates: () => ({}),
+  },
   can: async () => false,
 }));
 
@@ -89,7 +102,8 @@ describe("Extension Architecture Contract", () => {
     expect(is_non_empty_string(extension_config.version)).toBe(true);
     expect(Array.isArray(extension_config.keywords)).toBe(true);
     expect(Array.isArray(extension_config.authors)).toBe(true);
-    expect(typeof extension_config.offline_ready).toBe("boolean");
+    expect(Array.isArray(extension_config.scopes)).toBe(true);
+    expect(Array.isArray(extension_config.widgets)).toBe(true);
     expect(is_non_empty_string(extension_config.entrypoint.id)).toBe(true);
     expect(["lookup", "page"]).toContain(extension_config.entrypoint.type);
   });
@@ -97,6 +111,10 @@ describe("Extension Architecture Contract", () => {
   test("app shape is valid", () => {
     expect(Array.isArray(extension_app.pages)).toBe(true);
     expect(Array.isArray(extension_app.lookup)).toBe(true);
+    expect(extension_app.handlers && typeof extension_app.handlers).toBe("object");
+    for (const handler of Object.values(extension_app.handlers)) {
+      expect(typeof handler).toBe("function");
+    }
   });
 
   test("pages are well-defined and unique", () => {
@@ -105,8 +123,6 @@ describe("Extension Architecture Contract", () => {
     for (const page of extension_app.pages) {
       expect(typeof page.index).toBe("boolean");
       expect(is_non_empty_string(page.id)).toBe(true);
-      expect(is_non_empty_string(page.title)).toBe(true);
-      expect(is_non_empty_string(page.description)).toBe(true);
       expect(is_non_empty_string(page.ui)).toBe(true);
 
       expect(page_ids.has(page.id)).toBe(false);
@@ -132,7 +148,6 @@ describe("Extension Architecture Contract", () => {
     for (const group of extension_app.lookup as ExtensionLookupGroup[]) {
       expect(is_non_empty_string(group.id)).toBe(true);
       expect(is_non_empty_string(group.title)).toBe(true);
-      expect(is_non_empty_string(group.description)).toBe(true);
       expect(["local", "remote"]).toContain(group.data_origin);
       expect(Array.isArray(group.filters)).toBe(true);
       expect(group.sorting && typeof group.sorting === "object").toBe(true);
@@ -182,11 +197,6 @@ describe("Extension Architecture Contract", () => {
           }
         }
 
-        if (action.static_args !== undefined) {
-          expect(typeof action.static_args).toBe("object");
-          expect(action.static_args).not.toBeNull();
-        }
-
         if (action.close_on_complete !== undefined) {
           expect(typeof action.close_on_complete).toBe("boolean");
         }
@@ -194,6 +204,35 @@ describe("Extension Architecture Contract", () => {
         expect(action_ids.has(action.id)).toBe(false);
         action_ids.add(action.id);
       }
+    }
+  });
+
+  test("widgets reference existing handlers and pages", () => {
+    const widget_ids = new Set<string>();
+    const handlers = extension_app.handlers;
+    const paths = extension_app.pages.map((page) => `/${page.id}`);
+
+    for (const widget of extension_config.widgets) {
+      expect(widget.id).toMatch(/^[a-z0-9-]+$/);
+      expect(widget_ids.has(widget.id)).toBe(false);
+      widget_ids.add(widget.id);
+
+      expect(is_non_empty_string(widget.title)).toBe(true);
+      expect(typeof widget.icon).toBe("string");
+      expect(["action", "value"]).toContain(widget.type);
+
+      const { value_handler, badge_handler, on_click } = widget.configs;
+      expect(["none", "navigate", "function"]).toContain(on_click.type);
+      if (widget.type === "value") expect(is_non_empty_string(value_handler)).toBe(true);
+      if (widget.type === "action") expect(on_click.type).not.toBe("none");
+
+      const names = [value_handler, badge_handler];
+      if (on_click.type === "function") names.push(on_click.value);
+      for (const name of names.filter(is_non_empty_string)) {
+        expect(typeof handlers[name]).toBe("function");
+      }
+
+      if (on_click.type === "navigate") expect(paths).toContain(on_click.value);
     }
   });
 

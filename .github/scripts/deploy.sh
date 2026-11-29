@@ -34,12 +34,19 @@ echo "$CHANGED_EXTENSIONS"
 echo "Installing @aws-sdk/client-s3 with Bun..."
 bun add @aws-sdk/client-s3
 
+echo "Installing template dependencies..."
+(cd "${TEMPLATE_DIR}" && bun install)
+
 # 3. Loop through each changed directory and process it
 for ext_dir in $CHANGED_EXTENSIONS; do
   if [ -f "$ext_dir/package.json" ]; then
     echo "Processing: $ext_dir"
     ( # Start a subshell to safely change directories
       cd "$ext_dir"
+
+      # Install local dependencies
+      echo "Installing dependencies..."
+      bun install
 
       # Validate policy compliance before build/deploy
       echo "Running extension compliance checks..."
@@ -114,10 +121,6 @@ for ext_dir in $CHANGED_EXTENSIONS; do
 EOF
       bun run r2-check.js
       rm -f r2-check.js
-
-      # Install local dependencies
-      echo "Installing dependencies..."
-      bun install
 
       # Update the 'icon' field in src/extension.json
       echo "Updating 'icon' field in ${EXTENSION_JSON} to ${ICON_URL}..."
@@ -197,6 +200,7 @@ EOF
         --argjson authors "$(jq '.authors // []' "$EXTENSION_JSON")" \
         --argjson keywords "$(jq '.keywords // []' "$EXTENSION_JSON")" \
         --argjson scopes "$(jq '.scopes // []' "$EXTENSION_JSON")" \
+        --argjson widgets "$(jq '.widgets // []' "$EXTENSION_JSON")" \
         --arg id "$(jq -r '.id // ""' "$EXTENSION_JSON")" \
         --arg name "$(jq -r '.name // ""' "$EXTENSION_JSON")" \
         --arg description "$(jq -r '.description // ""' "$EXTENSION_JSON")" \
@@ -210,7 +214,8 @@ EOF
           "version": $version,
           "authors": $authors,
           "keywords": $keywords,
-          "scopes": $scopes
+          "scopes": $scopes,
+          "widgets": $widgets
         }' | curl -X POST "${SYNC_ENDPOINT}" \
           -H "Authorization: Bearer ${EXTENSIONS_GITHUB_KEY}" \
           -H "Content-Type: application/json" \
