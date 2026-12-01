@@ -18,9 +18,10 @@ bun install
 bun run test
 bun run dev
 bun run build
+bun run types
 ```
 
-`dev` and `build` run `bun test` first to validate extension contract compliance.
+`dev` and `build` run `bun test` first to validate extension contract compliance. `types` regenerates `src/endpoints.gen.d.ts`; `dev` and `build` also run it.
 
 ## Architecture
 
@@ -31,6 +32,7 @@ bun run build
 - `src/utils.ts`: Shared utility helpers.
 - `stall.build.ts`: Build pipeline (single bundled output).
 - `stall.config.ts`: Dev watcher + local serve/build entry.
+- `stall.types.ts`: Generates `src/endpoints.gen.d.ts` from the endpoint schemas.
 - `store.test.ts`: Standard architecture tests (Bun test runner).
 
 ## Shared Modules
@@ -121,15 +123,64 @@ Import from `@use-stall/host` (typed in `src/globals.d.ts`). Calls are checked a
 
 - `db.<table>`: read-only Dexie tables, plus `useLiveQuery`.
 - `customers`, `orders`, `payments`, `fulfillments`: `get/create/update/delete` through the offline outbox (needs `<scope>:write`).
+- `payments.charge/verify/otp`: take payments with the device's methods (`db.payment_methods`). Cash and manual payments work offline; others charge online.
+- `fulfillments.quote(input)`: delivery quotes (online).
+- `taxes.calculate({ lines, fulfillment_cost })`: line and order totals with the device location's tax rates.
+- `store.collection(name)`: private, device-local storage (`get/put/bulkPut/delete/clear/toArray/where/count`), live under `useLiveQuery`. 5 MB and 10,000 rows per extension.
+- `scan()`: opens the camera scanner and resolves the code. `scan.on(fn)`: codes from hardware scanners; call the returned function to stop.
+- `endpoints.<key>.get/post/put/patch/delete(path, { query, body })`: call your own backend. See Endpoints.
 - `refunds.quote/create`, `register.active/record`, `reports.orders/payments`, `offline_id()`.
 - `session`:
   - `user()`: the unlocked staff member (`id`, `fullname`, `email`, `role`, `locations`) or `null`.
   - `location()`, `device()`, `currency()`, `rates()`.
 - `can(module, action)`: resolves `true` if the unlocked staff member's role allows it, e.g. `await can("refunds", "create")`. Use it to hide or disable UI; never read raw permission maps.
 
+## Endpoints
+
+Extensions can't use `fetch`. Declare your backend in `src/extension.json` and Flex calls it through the Stall proxy:
+
+```json
+"endpoints": {
+  "rates": {
+    "url": "https://api.myextension.com",
+    "paths": [
+      { "method": "GET", "path": "/rates/:id", "schema": { "response": { "$ref": "./schemas/rate.json" } } },
+      { "method": "POST", "path": "/rates", "schema": { "body": { "$ref": "./schemas/rate-input.json" } } }
+    ]
+  }
+}
+```
+
+- `url` is a public `https` url. `path` uses `:name` for parameters.
+- `schema` takes JSON Schemas (inline or `$ref` to `src/schemas/*.json`) for `params`, `query`, `body` and `response`. `POST`/`PUT`/`PATCH` need a `body`. Schemas must be closed: objects set `additionalProperties: false`, strings `maxLength`, arrays `maxItems`.
+- The proxy rejects anything undeclared or off-schema, never follows redirects, and only returns JSON or plain text.
+- Your backend receives `X-Stall-Context`, a JWT (60s, `aud` = your extension id) with `org`, `location`, `device`, `staff`, `approved_by`, `method` and `path`. Verify it against `https://proxy.usestall.com/.well-known/jwks.json`.
+- Calls are online only and reject with `code: "offline"`. Cache what you need in `store`.
+- In `bun run dev`, `http://localhost` urls are called directly with an unsigned context.
+
+### Types
+
+`src/endpoints.gen.d.ts` is generated from the schemas, and you commit it. Never edit it by hand.
+
+- **Schema files:** each `$ref` file becomes a named type (`schemas/rate.json` → `Rate`), and each `$defs` entry gets its own type.
+- **Inline schemas:** these are named after the call, e.g. `RatesGetRatesIdQuery`.
+- **Calls:** `endpoints` is typed from the manifest:
+  - Undeclared keys, methods and paths are type errors.
+  - `:name` params become `${string}`, or a union when the params schema gives an `enum`.
+  - `body` is required on writes. `query` is required when its schema has `required` keys.
+  - The promise resolves to the `response` type, or `unknown` when there isn't one.
+- **CI:** compliance fails when the committed file doesn't match the manifest.
+
+```ts
+import { endpoints } from "@use-stall/host";
+import type { Rate } from "@/endpoints.gen";
+
+const rate: Rate = await endpoints.rates.get(`/rates/${id}`);
+```
+
 ## Before Publishing
 
-1. Update `src/extension.json` (`id`, `name`, `description`, `entrypoint`, `scopes`, `widgets`). `system` is a reserved id.
+1. Update `src/extension.json` (`id`, `name`, `description`, `entrypoint`, `scopes`, `widgets`, `endpoints`). `system` is a reserved id.
 2. Update `package.json` (`name`, `version`). The version must match `src/extension.json` and be new; deploy rejects existing versions.
 3. Adjust lookup routes in `src/look-up.ts` to match your extension `id`.
 4. Run `bun run build` and verify `dist/index.js` is generated.

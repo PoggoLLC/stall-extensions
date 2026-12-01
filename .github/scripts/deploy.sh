@@ -9,7 +9,7 @@ REPO_ROOT=$(pwd)
 TEMPLATE_DIR="${REPO_ROOT}/templates"
 COMPLIANCE_SCRIPT="${REPO_ROOT}/.github/scripts/extension-compliance.py"
 
-if [ ! -f "${TEMPLATE_DIR}/stall.config.ts" ] || [ ! -f "${TEMPLATE_DIR}/stall.build.ts" ]; then
+if [ ! -f "${TEMPLATE_DIR}/stall.config.ts" ] || [ ! -f "${TEMPLATE_DIR}/stall.build.ts" ] || [ ! -f "${TEMPLATE_DIR}/stall.types.ts" ]; then
   echo "❌ Missing required template files in ${TEMPLATE_DIR}."
   exit 1
 fi
@@ -57,6 +57,7 @@ for ext_dir in $CHANGED_EXTENSIONS; do
       # Enforce shared build/config templates regardless of extension-local overrides
       cp "${TEMPLATE_DIR}/stall.config.ts" "./stall.config.ts"
       cp "${TEMPLATE_DIR}/stall.build.ts" "./stall.build.ts"
+      cp "${TEMPLATE_DIR}/stall.types.ts" "./stall.types.ts"
 
       # Update src/extension.json with the icon URL (before building)
       # First, extract name and version from extension.json to construct the URL
@@ -201,21 +202,25 @@ EOF
         --argjson keywords "$(jq '.keywords // []' "$EXTENSION_JSON")" \
         --argjson scopes "$(jq '.scopes // []' "$EXTENSION_JSON")" \
         --argjson widgets "$(jq '.widgets // []' "$EXTENSION_JSON")" \
+        --argjson endpoints "$(python3 "${COMPLIANCE_SCRIPT}" --extension-root "$(pwd)" --template-root "${TEMPLATE_DIR}" --print-endpoints)" \
         --arg id "$(jq -r '.id // ""' "$EXTENSION_JSON")" \
         --arg name "$(jq -r '.name // ""' "$EXTENSION_JSON")" \
         --arg description "$(jq -r '.description // ""' "$EXTENSION_JSON")" \
         --arg icon "$(jq -r '.icon // ""' "$EXTENSION_JSON")" \
+        --arg color "$(jq -r '.color // ""' "$EXTENSION_JSON")" \
         --arg version "$(jq -r '.version // ""' "$EXTENSION_JSON")" \
         '{
           "id": $id,
           "name": $name,
           "description": $description,
           "icon": $icon,
+          "color": $color,
           "version": $version,
           "authors": $authors,
           "keywords": $keywords,
           "scopes": $scopes,
-          "widgets": $widgets
+          "widgets": $widgets,
+          "endpoints": $endpoints
         }' | curl -X POST "${SYNC_ENDPOINT}" \
           -H "Authorization: Bearer ${EXTENSIONS_GITHUB_KEY}" \
           -H "Content-Type: application/json" \

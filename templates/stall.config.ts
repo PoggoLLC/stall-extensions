@@ -1,17 +1,31 @@
 import chokidar from "chokidar";
 import { rebuild, getDefaultBuildOptions } from "./stall.build";
+import { write as write_types } from "./stall.types";
 
 const PORT = 5160;
 
 const buildOptions = getDefaultBuildOptions();
 const isProduction = process.argv.includes("--production");
 
+const types = () => {
+  try {
+    if (write_types(".")) console.log("[✓] Endpoint types updated");
+  } catch (err: unknown) {
+    console.error(`[x] Types error: ${err instanceof Error ? err.message : err}`);
+    if (isProduction) process.exit(1);
+  }
+};
+
+types();
 await rebuild(buildOptions);
 
 if (!isProduction) {
   chokidar
     .watch("src", { ignoreInitial: true })
-    .on("all", () => rebuild(buildOptions));
+    .on("all", (_event, path) => {
+      if (path.endsWith(".json")) types();
+      if (!path.endsWith(".d.ts")) rebuild(buildOptions);
+    });
 
   console.log(
     `Serving: http://localhost:${PORT}/${buildOptions.dist}/${buildOptions.output.split("/").pop()}`,

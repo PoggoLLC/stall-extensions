@@ -8,6 +8,7 @@
     "extension"
   ],
   "icon": "/assets/template.svg",
+  "color": "",
   "version": "0.0.1",
   "authors": [
     "Stall"
@@ -19,5 +20,6 @@
   "scopes": [
     "products"
   ],
-  "widgets": []
+  "widgets": [],
+  "endpoints": {}
 }

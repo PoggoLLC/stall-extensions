@@ -4,7 +4,16 @@ declare module "*.svg" {
 }
 
 declare module "@use-stall/host" {
-  import type { ExtensionTable, PermissionAction, PermissionModule } from "@use-stall/types";
+  import type {
+    ExtensionTable,
+    HostCharges,
+    HostQuotes,
+    HostScan,
+    HostStore,
+    HostTaxes,
+    PermissionAction,
+    PermissionModule,
+  } from "@use-stall/types";
 
   type Row = Record<string, any>;
   type Writer<T = Row> = {
@@ -52,8 +61,13 @@ declare module "@use-stall/host" {
   export const extension: () => { id: string; scopes: string[] };
   export const customers: Writer;
   export const orders: Writer;
-  export const payments: Writer;
-  export const fulfillments: Writer;
+  export const payments: Writer & HostCharges;
+  export const fulfillments: Writer & HostQuotes;
+  export const store: HostStore;
+  export const scan: HostScan;
+  export const taxes: HostTaxes;
+  export interface Endpoints {}
+  export const endpoints: Endpoints;
   type RefundInput = {
     order_id: string;
     refund_type: "amount" | "line_items";

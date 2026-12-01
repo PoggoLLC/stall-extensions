@@ -11,13 +11,14 @@
   "scripts": {
     "test": "bun test",
     "build": "bun test && bun run stall.config.ts --production",
-    "dev": "bun test && bun run stall.config.ts"
+    "dev": "bun test && bun run stall.config.ts",
+    "types": "bun run stall.types.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
     "@use-stall/icons": "^0.2.2",
-    "@use-stall/types": "0.11.0",
-    "@use-stall/ui": "^0.1.7",
+    "@use-stall/types": "0.11.2",
+    "@use-stall/ui": "^0.2.5",
     "chokidar": "^5.0.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -27,8 +28,8 @@
   },
   "peerDependencies": {
     "@use-stall/icons": "^0.2.2",
-    "@use-stall/types": "^0.11.0",
-    "@use-stall/ui": "^0.1.7",
+    "@use-stall/types": "^0.11.2",
+    "@use-stall/ui": "^0.2.5",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "zustand": "^5.0.11",

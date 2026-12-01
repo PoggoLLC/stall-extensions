@@ -11,11 +11,15 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 TEMPLATE_LOCKED_FILES = (
     "stall.config.ts",
     "stall.build.ts",
+    "stall.types.ts",
 )
+
+TYPES_FILE = "src/endpoints.gen.d.ts"
 
 MAX_TARGET_BYTES = 100 * 1024
 MAX_HARD_BYTES = 500 * 1024
@@ -112,6 +116,217 @@ IMPORT_PATTERN = re.compile(
 )
 
 SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs"}
+
+
+ENDPOINT_KEY = re.compile(r"^[a-z0-9-]+$")
+ENDPOINT_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
+WRITE_METHODS = {"POST", "PUT", "PATCH"}
+ENDPOINT_PATH = re.compile(
+    r"^(?!.*/\.{1,2}(/|$))/([A-Za-z0-9._~-]+|:[a-z_][a-z0-9_]*)?(/([A-Za-z0-9._~-]+|:[a-z_][a-z0-9_]*))*$"
+)
+PRIVATE_HOSTS = (re.compile(r"^localhost$", re.I), re.compile(r"\.(localhost|local|internal)$", re.I))
+IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
+SCHEMA_PARTS = ("params", "query", "body", "response")
+ENDPOINT_CALL = re.compile(
+    r"""endpoints\s*(?:\.\s*([A-Za-z0-9_$]+)|\[\s*["']([^"']+)["']\s*\])\s*\.\s*(get|post|put|patch|delete)\s*(?:<[^>]*>)?\s*\(\s*(["'`])((?:(?!\4).)*)\4""",
+    re.S,
+)
+
+
+def public_https(value: str) -> bool:
+    try:
+        url = urlparse(value)
+        port = url.port
+    except ValueError:
+        return False
+    host = url.hostname or ""
+    return (
+        url.scheme == "https"
+        and not url.query
+        and not url.fragment
+        and not url.username
+        and not url.password
+        and port is None
+        and "." in host
+        and not IPV4.match(host)
+        and ":" not in host
+        and not any(pattern.search(host) for pattern in PRIVATE_HOSTS)
+    )
+
+
+def pointer_at(document, pointer: str, ref: str):
+    node = document
+    for part in [part for part in pointer.split("/") if part]:
+        part = part.replace("~1", "/").replace("~0", "~")
+        if isinstance(node, dict) and part in node:
+            node = node[part]
+        elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+        else:
+            raise ValueError(f"$ref '{ref}' points to nothing")
+    return node
+
+
+def resolve_refs(value, base: Path, root: Path, seen: tuple = (), doc: tuple | None = None):
+    if isinstance(value, list):
+        return [resolve_refs(item, base, root, seen, doc) for item in value]
+    if not isinstance(value, dict):
+        return value
+    ref = value.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#") and doc is not None:
+        key = (doc[0], ref[1:])
+        if key in seen:
+            raise ValueError(f"$ref '{ref}' in {doc[0].name} is recursive")
+        return resolve_refs(pointer_at(doc[1], ref[1:], ref), base, root, seen + (key,), doc)
+    if isinstance(ref, str) and not ref.startswith("#"):
+        path, _, fragment = ref.partition("#")
+        target = (base / path).resolve()
+        if root not in target.parents or target.suffix != ".json":
+            raise ValueError(f"$ref '{ref}' must point to a .json file inside src")
+        key = (target, fragment)
+        if key in seen:
+            raise ValueError(f"$ref '{ref}' is circular")
+        if not target.exists():
+            raise ValueError(f"$ref '{ref}' doesn't exist")
+        loaded = json.loads(target.read_text(encoding="utf-8"))
+        node = pointer_at(loaded, fragment, ref)
+        return resolve_refs(node, target.parent, root, seen + (key,), (target, loaded))
+    return {
+        key: resolve_refs(item, base, root, seen, doc)
+        for key, item in value.items()
+        if doc is None or key not in ("$defs", "definitions")
+    }
+
+
+def resolved_endpoints(extension_root: Path) -> dict:
+    src = (extension_root / "src").resolve()
+    manifest = json.loads((src / "extension.json").read_text(encoding="utf-8"))
+    return resolve_refs(manifest.get("endpoints", {}) or {}, src, src)
+
+
+def open_paths(schema, at: str = "") -> list[str]:
+    if not isinstance(schema, dict) or not schema:
+        return []
+    here = at or "/"
+    ref = schema.get("$ref")
+    if isinstance(ref, str) and not ref.startswith("#"):
+        return [f"{here} has an unresolved $ref"]
+    issues: list[str] = []
+    kind = schema.get("type")
+    types = kind if isinstance(kind, list) else [kind] if isinstance(kind, str) else []
+    if ("object" in types or isinstance(schema.get("properties"), dict)) and schema.get("additionalProperties") is not False:
+        issues.append(f"{here} needs additionalProperties: false")
+    if "string" in types and not isinstance(schema.get("maxLength"), int) and "enum" not in schema and "const" not in schema:
+        issues.append(f"{here} needs maxLength")
+    if "array" in types and not isinstance(schema.get("maxItems"), int):
+        issues.append(f"{here} needs maxItems")
+    for key, value in (schema.get("properties") or {}).items():
+        issues.extend(open_paths(value, f"{at}/{key}"))
+    if isinstance(schema.get("items"), dict):
+        issues.extend(open_paths(schema["items"], f"{at}/items"))
+    for key in ("prefixItems", "anyOf", "oneOf", "allOf"):
+        for index, value in enumerate(schema.get(key) or []):
+            issues.extend(open_paths(value, f"{at}/{key}/{index}"))
+    for key, value in (schema.get("$defs") or {}).items():
+        issues.extend(open_paths(value, f"{at}/$defs/{key}"))
+    return issues
+
+
+def path_matches(pattern: str, path: str) -> bool:
+    expected = [part for part in pattern.split("/") if part]
+    actual = [part for part in path.split("?")[0].split("/") if part]
+    return len(expected) == len(actual) and all(
+        want.startswith(":") or want == got or (got.startswith("${") and got.endswith("}"))
+        for want, got in zip(expected, actual)
+    )
+
+
+def check_endpoints(extension_root: Path) -> tuple[list[str], list[str]]:
+    try:
+        endpoints = resolved_endpoints(extension_root)
+    except (ValueError, json.JSONDecodeError) as error:
+        return [f"src/extension.json.endpoints: {error}"], []
+
+    failures: list[str] = []
+    warnings: list[str] = []
+    if not isinstance(endpoints, dict):
+        return ["src/extension.json.endpoints must be an object"], []
+
+    for key, endpoint in endpoints.items():
+        label = f"src/extension.json.endpoints.{key}"
+        if not ENDPOINT_KEY.match(key):
+            failures.append(f"{label}: keys are lowercase slugs")
+        if not isinstance(endpoint, dict):
+            failures.append(f"{label} must be an object")
+            continue
+        if not public_https(str(endpoint.get("url", ""))):
+            failures.append(f"{label}.url must be a public https url without a query, port or credentials")
+        paths = endpoint.get("paths")
+        if not isinstance(paths, list) or not paths:
+            failures.append(f"{label}.paths must be a non-empty list")
+            continue
+        seen: set[str] = set()
+        for index, entry in enumerate(paths):
+            at = f"{label}.paths[{index}]"
+            if not isinstance(entry, dict):
+                failures.append(f"{at} must be an object")
+                continue
+            method = str(entry.get("method", ""))
+            path = str(entry.get("path", ""))
+            schema = entry.get("schema") or {}
+            if method not in ENDPOINT_METHODS:
+                failures.append(f"{at}.method must be one of {sorted(ENDPOINT_METHODS)}")
+            if not ENDPOINT_PATH.match(path):
+                failures.append(f"{at}.path must start with / and use :name for parameters")
+            if f"{method} {path}" in seen:
+                failures.append(f"{at}: '{method} {path}' is declared twice")
+            seen.add(f"{method} {path}")
+            if not isinstance(schema, dict) or set(schema) - set(SCHEMA_PARTS):
+                failures.append(f"{at}.schema only takes {', '.join(SCHEMA_PARTS)}")
+                continue
+            if method in WRITE_METHODS and not schema.get("body"):
+                failures.append(f"{at}: {method} paths need a body schema")
+            for part in SCHEMA_PARTS:
+                for issue in open_paths(schema.get(part) or {}):
+                    failures.append(f"{at}.schema.{part}: {issue}")
+
+    for path in source_files(extension_root):
+        code = strip_comments(path.read_text(encoding="utf-8"))
+        for match in ENDPOINT_CALL.finditer(code):
+            key = match.group(1) or match.group(2)
+            method = match.group(3).upper()
+            quote, target = match.group(4), match.group(5)
+            where = f"{path.relative_to(extension_root)}: endpoints.{key}.{match.group(3)}('{target}')"
+            endpoint = endpoints.get(key)
+            if not isinstance(endpoint, dict):
+                failures.append(f"{where} uses an undeclared endpoint")
+                continue
+            if quote == "`" and "${" in target and target.startswith("${"):
+                warnings.append(f"{where} builds its path dynamically and couldn't be checked")
+                continue
+            declared = [entry for entry in endpoint.get("paths", []) if isinstance(entry, dict) and entry.get("method") == method]
+            if not any(path_matches(str(entry.get("path", "")), target) for entry in declared):
+                failures.append(f"{where} isn't a declared path")
+
+    return failures, warnings
+
+
+def check_types(extension_root: Path, template_root: Path, extension_json: dict) -> list[str]:
+    if not extension_json.get("endpoints") and not (extension_root / TYPES_FILE).exists():
+        return []
+    try:
+        result = subprocess.run(
+            ["bun", str(template_root / "stall.types.ts"), str(extension_root), "--check"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return [f"{TYPES_FILE} couldn't be checked: {error}"]
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        return [detail[-1].removeprefix("[x] ") if detail else f"{TYPES_FILE} is out of date; run bun run types"]
+    return []
 
 
 def strip_comments(code: str) -> str:
@@ -394,6 +609,9 @@ def check_extension(extension_root: Path, template_root: Path) -> int:
 
     for filename, expected_hash in expected_template_hashes.items():
         extension_path = extension_root / filename
+        if not extension_path.exists():
+            warnings.append(f"{filename} is missing; copy it from the template")
+            continue
         current_hash = sha256(extension_path)
         if current_hash != expected_hash:
             warnings.append(
@@ -414,6 +632,11 @@ def check_extension(extension_root: Path, template_root: Path) -> int:
 
     failures.extend(check_dependency_policy(package_json))
     failures.extend(check_scopes(extension_json))
+    endpoint_failures, endpoint_warnings = check_endpoints(extension_root)
+    failures.extend(endpoint_failures)
+    warnings.extend(endpoint_warnings)
+    if not endpoint_failures:
+        failures.extend(check_types(extension_root, template_root, extension_json))
     source_failures = check_source(extension_root)
     failures.extend(source_failures)
 
@@ -422,6 +645,10 @@ def check_extension(extension_root: Path, template_root: Path) -> int:
         failures.append("src/extension.json.id is required")
     elif extension_id in RESERVED_IDS:
         failures.append(f"src/extension.json.id '{extension_id}' is reserved")
+
+    color = extension_json.get("color")
+    if not isinstance(color, str) or not re.fullmatch(r"(#[0-9a-fA-F]{6})?", color):
+        failures.append("src/extension.json.color must be a 6-digit hex like #E5484D, or empty")
 
     if source_failures:
         warnings.append("widgets weren't checked against src/app.ts; fix the source violations first")
@@ -507,6 +734,11 @@ def main() -> int:
         required=True,
         help="Path to the template root used to compute expected template hashes.",
     )
+    parser.add_argument(
+        "--print-endpoints",
+        action="store_true",
+        help="Print src/extension.json endpoints with $ref schemas resolved, then exit.",
+    )
     args = parser.parse_args()
 
     extension_root = Path(args.extension_root).resolve()
@@ -519,6 +751,14 @@ def main() -> int:
     if not template_root.exists():
         print(f"[FAIL] Template root not found: {template_root}")
         return 1
+
+    if args.print_endpoints:
+        try:
+            print(json.dumps(resolved_endpoints(extension_root)))
+        except (ValueError, json.JSONDecodeError) as error:
+            print(f"[FAIL] src/extension.json.endpoints: {error}", file=sys.stderr)
+            return 1
+        return 0
 
     return check_extension(extension_root, template_root)
 
