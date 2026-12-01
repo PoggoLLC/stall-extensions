@@ -6,7 +6,7 @@
       "name": "extension-template",
       "devDependencies": {
         "@types/bun": "latest",
-        "@use-stall/icons": "^0.2.2",
+        "@use-stall/icons": "^0.2.4",
         "@use-stall/types": "0.11.2",
         "@use-stall/ui": "^0.2.5",
         "chokidar": "^5.0.0",
@@ -17,7 +17,7 @@
         "zustand": "^5.0.11",
       },
       "peerDependencies": {
-        "@use-stall/icons": "^0.2.2",
+        "@use-stall/icons": "^0.2.4",
         "@use-stall/types": "^0.11.2",
         "@use-stall/ui": "^0.2.5",
         "react": "^19.2.4",
@@ -160,7 +160,7 @@
 
     "@types/use-sync-external-store": ["@types/use-sync-external-store@0.0.6", "", {}, "sha512-zFDAD+tlpf2r4asuHEj0XH6pY6i0g5NeAHPn+15wk3BV6JA69eERFXC1gyGThDkVa1zCyKr5jox1+2LbV/AMLg=="],
 
-    "@use-stall/icons": ["@use-stall/icons@0.2.2", "", { "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-nOpdoS7GPQMdVsk/Ncy87GHXFVzIwoRk0Tht1XnL2SpAuURWP806BL+mGknGdSlkx8Dj7vAPhiUTiu87FpVFpQ=="],
+    "@use-stall/icons": ["@use-stall/icons@0.2.4", "", { "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-0NnOEkODA4tGnGNfKIWCRgvSMWCmVn07KdTQdbDCdHmbYxFcrbBe3V2y3ObNXvy5QpSRaHF07hrS3D5UqG5wnw=="],
 
     "@use-stall/types": ["@use-stall/types@0.11.2", "", {}, "sha512-oyYLaDOdsrCXlCG9NsmAeFeOWAjuo9bbsapWrpGJCg9m2mM7xG2CgLbvI+H/hR8id7Rxq++4OeBhpfUkQT9UHw=="],
 
