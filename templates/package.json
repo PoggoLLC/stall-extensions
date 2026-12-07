@@ -2,37 +2,24 @@
   "name": "extension-template",
   "type": "module",
   "version": "0.0.1",
-  "main": "dist/index.js",
-  "module": "dist/index.js",
-  "unpkg": "dist/index.js",
-  "files": [
-    "dist"
-  ],
+  "private": true,
   "scripts": {
-    "test": "bun test",
-    "build": "bun test && bun run stall.config.ts --production",
-    "dev": "bun test && bun run stall.config.ts",
-    "types": "bun run stall.types.ts"
+    "dev": "stall-extensions dev",
+    "build": "stall-extensions build",
+    "check": "stall-extensions check",
+    "types": "stall-extensions types"
   },
   "devDependencies": {
-    "@types/bun": "latest",
-    "@use-stall/icons": "^0.2.4",
-    "@use-stall/types": "0.11.2",
-    "@use-stall/ui": "^0.2.5",
-    "chokidar": "^5.0.0",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "react-router-dom": "^7.13.0",
-    "uuid": "^11.1.0",
-    "zustand": "^5.0.11"
-  },
-  "peerDependencies": {
-    "@use-stall/icons": "^0.2.4",
-    "@use-stall/types": "^0.11.2",
-    "@use-stall/ui": "^0.2.5",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "zustand": "^5.0.11",
-    "typescript": "^5"
+    "@types/bun": "1.4.5",
+    "@use-stall/extensions": "0.1.0",
+    "@use-stall/icons": "0.2.4",
+    "@use-stall/types": "0.11.3",
+    "@use-stall/ui": "0.2.5",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "react-router-dom": "7.13.0",
+    "sonner": "2.0.7",
+    "typescript": "5.9.3",
+    "zustand": "5.0.11"
   }
 }

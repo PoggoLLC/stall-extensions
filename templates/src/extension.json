@@ -1,4 +1,5 @@
 {
+  "$schema": "../node_modules/@use-stall/extensions/schema/extension.schema.json",
   "id": "extension-template",
   "name": "Extension Template",
   "description": "Starter template for building Stall Flex extensions",
@@ -7,9 +8,10 @@
     "starter",
     "extension"
   ],
-  "icon": "/assets/template.svg",
+  "icon": "/assets/icon.png",
   "color": "",
   "version": "0.0.1",
+  "host": "2026-12",
   "authors": [
     "Stall"
   ],

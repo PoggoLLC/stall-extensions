@@ -2,12 +2,12 @@ import * as React from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "@use-stall/ui";
 import type { RuntimeProps } from "@use-stall/types";
-import { db, useLiveQuery } from "@use-stall/host";
+import { host } from "@use-stall/extensions/host";
 
 const TemplatePage = (_props: RuntimeProps) => {
   const [search_params] = useSearchParams();
   const item_id = search_params.get("id") ?? "";
-  const product = useLiveQuery(() => db.products.get(item_id), [item_id]);
+  const product = host.useLiveQuery(() => host.db.products.get(item_id), [item_id]);
 
   return (
     <div className="h-full w-full p-5 flex items-center justify-center">

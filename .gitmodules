@@ -25,3 +25,6 @@
 [submodule "extensions/payments"]
 	path = extensions/payments
 	url = https://github.com/PoggoLLC/stall-payments-extension.git
+[submodule "extensions/speed-pos"]
+	path = extensions/speed-pos
+	url = https://github.com/PoggoLLC/stall-speed-pos-extension.git

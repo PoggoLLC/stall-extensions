@@ -15,38 +15,33 @@ bun install
 ## Commands
 
 ```bash
-bun run test
-bun run dev
-bun run build
-bun run types
+bun run dev      # sandbox at http://localhost:5170, rebuilds on change
+bun run check    # what CI runs before publishing
+bun run build    # dist/index.js
+bun run types    # regenerate src/endpoints.gen.d.ts
 ```
 
-`dev` and `build` run `bun test` first to validate extension contract compliance. `types` regenerates `src/endpoints.gen.d.ts`; `dev` and `build` also run it.
+These run `stall-extensions` from `@use-stall/extensions`. See its README for the rules `check` enforces.
 
 ## Architecture
 
-- `src/extension.json`: Extension metadata, entrypoint, scopes and widgets.
-- `src/app.ts`: Main extension contract (`pages`, `lookup` and `handlers`).
-- `src/look-up.ts`: Lookup group definitions and inline actions.
-- `src/ui.tsx`: Exposed page component registry for runtime loading.
-- `src/utils.ts`: Shared utility helpers.
-- `stall.build.ts`: Build pipeline (single bundled output).
-- `stall.config.ts`: Dev watcher + local serve/build entry.
-- `stall.types.ts`: Generates `src/endpoints.gen.d.ts` from the endpoint schemas.
-- `store.test.ts`: Standard architecture tests (Bun test runner).
+- `src/extension.json`: metadata, `host` version, entrypoint, scopes, widgets and endpoints.
+- `src/app.ts`: `pages`, `lookup` and `handlers`.
+- `src/look-up.ts`: lookup groups and inline actions.
+- `src/ui.tsx`: page components by `ui` key.
+- `src/assets/icon.png`: the extension icon.
+- `sandbox.seed.json` (optional): seed rows for the sandbox, per table.
 
 ## Shared Modules
 
-For optimization, we have shared modules that allow us to minimize the bundle size of your extension. We recommend using these libraries/packages, including React. Packages are already added as peer dependencies and in the build file. A large bundle size might result in your extension being rejected.
+Flex provides these at runtime, so they aren't bundled. Other packages can't be imported, except `uuid`.
 
+- react, react-dom, react-router-dom
 - sonner
 - framer-motion
-- @use-stall/host
-- @use-stall/icons
-- @use-stall/ui
-- @use-stall/types
-- react-router-dom
 - zustand
+- @use-stall/ui, @use-stall/icons, @use-stall/types
+- @use-stall/extensions/host
 
 ## Widgets
 
@@ -98,7 +93,9 @@ Widgets are home-screen cards in Flex. Declare them in `src/extension.json` unde
 `value_handler`, `badge_handler` and `function` clicks name keys of `handlers` in `src/app.ts`:
 
 ```ts
-import { db, session } from "@use-stall/host";
+import { host } from "@use-stall/extensions/host";
+
+const { db, session } = host;
 
 const app: StallExtension = {
   pages,
@@ -119,17 +116,17 @@ The compliance check fails when a referenced handler, page or icon doesn't exist
 
 ## Host API
 
-Import from `@use-stall/host` (typed in `src/globals.d.ts`). Calls are checked against the `scopes` in `src/extension.json`.
+`import { host } from "@use-stall/extensions/host"`. Types come from `@use-stall/extensions`. Calls are checked against the `scopes` in `src/extension.json`.
 
 - `db.<table>`: read-only Dexie tables, plus `useLiveQuery`.
-- `customers`, `orders`, `payments`, `fulfillments`: `get/create/update/delete` through the offline outbox (needs `<scope>:write`).
-- `payments.charge/verify/otp`: take payments with the device's methods (`db.payment_methods`). Cash and manual payments work offline; others charge online.
+- `customers`, `orders`, `fulfillments`: `get/create/update/delete` through the offline outbox (needs `<scope>:write`). `payments` is `get` only.
+- `pay({ order_id, amount, currency, note, done })`: opens Flex's payment screen (needs `payments:write`). Extensions never charge or record payments themselves.
 - `fulfillments.quote(input)`: delivery quotes (online).
 - `taxes.calculate({ lines, fulfillment_cost })`: line and order totals with the device location's tax rates.
 - `store.collection(name)`: private, device-local storage (`get/put/bulkPut/delete/clear/toArray/where/count`), live under `useLiveQuery`. 5 MB and 10,000 rows per extension.
 - `scan()`: opens the camera scanner and resolves the code. `scan.on(fn)`: codes from hardware scanners; call the returned function to stop.
 - `endpoints.<key>.get/post/put/patch/delete(path, { query, body })`: call your own backend. See Endpoints.
-- `refunds.quote/create`, `register.active/record`, `reports.orders/payments`, `offline_id()`.
+- `refunds.quote/create`, `reports.orders/payments`, `offline_id()`.
 - `session`:
   - `user()`: the unlocked staff member (`id`, `fullname`, `email`, `role`, `locations`) or `null`.
   - `location()`, `device()`, `currency()`, `rates()`.
@@ -156,7 +153,7 @@ Extensions can't use `fetch`. Declare your backend in `src/extension.json` and F
 - The proxy rejects anything undeclared or off-schema, never follows redirects, and only returns JSON or plain text.
 - Your backend receives `X-Stall-Context`, a JWT (60s, `aud` = your extension id) with `org`, `location`, `device`, `staff`, `approved_by`, `method` and `path`. Verify it against `https://proxy.usestall.com/.well-known/jwks.json`.
 - Calls are online only and reject with `code: "offline"`. Cache what you need in `store`.
-- In `bun run dev`, `http://localhost` urls are called directly with an unsigned context.
+- The sandbox doesn't call endpoints yet.
 
 ### Types
 
@@ -172,10 +169,10 @@ Extensions can't use `fetch`. Declare your backend in `src/extension.json` and F
 - **CI:** compliance fails when the committed file doesn't match the manifest.
 
 ```ts
-import { endpoints } from "@use-stall/host";
+import { host } from "@use-stall/extensions/host";
 import type { Rate } from "@/endpoints.gen";
 
-const rate: Rate = await endpoints.rates.get(`/rates/${id}`);
+const rate: Rate = await host.endpoints.rates.get(`/rates/${id}`);
 ```
 
 ## Before Publishing
@@ -183,4 +180,4 @@ const rate: Rate = await endpoints.rates.get(`/rates/${id}`);
 1. Update `src/extension.json` (`id`, `name`, `description`, `entrypoint`, `scopes`, `widgets`, `endpoints`). `system` is a reserved id.
 2. Update `package.json` (`name`, `version`). The version must match `src/extension.json` and be new; deploy rejects existing versions.
 3. Adjust lookup routes in `src/look-up.ts` to match your extension `id`.
-4. Run `bun run build` and verify `dist/index.js` is generated.
+4. Run `bun run check`.
