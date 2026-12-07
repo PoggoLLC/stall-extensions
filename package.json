@@ -6,7 +6,7 @@
   "private": true,
   "devDependencies": {
     "@types/bun": "latest",
-    "@use-stall/extensions": "0.1.1"
+    "@use-stall/extensions": "0.1.2"
   },
   "peerDependencies": {
     "typescript": "^5"

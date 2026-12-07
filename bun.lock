@@ -6,7 +6,7 @@
       "name": "stall-extensions",
       "devDependencies": {
         "@types/bun": "latest",
-        "@use-stall/extensions": "0.1.1",
+        "@use-stall/extensions": "0.1.2",
       },
       "peerDependencies": {
         "typescript": "^5",
@@ -146,7 +146,7 @@
 
     "@types/use-sync-external-store": ["@types/use-sync-external-store@0.0.6", "", {}, "sha512-zFDAD+tlpf2r4asuHEj0XH6pY6i0g5NeAHPn+15wk3BV6JA69eERFXC1gyGThDkVa1zCyKr5jox1+2LbV/AMLg=="],
 
-    "@use-stall/extensions": ["@use-stall/extensions@0.1.1", "", { "peerDependencies": { "@use-stall/icons": ">=0.2.4", "@use-stall/types": ">=0.11.3", "@use-stall/ui": ">=0.2.5", "react": "^19.0.0", "react-dom": "^19.0.0", "react-router-dom": "^7.0.0", "sonner": "^2.0.0" }, "bin": { "stall-extensions": "cli/bin.js" } }, "sha512-XbWeHZuWhjkZq8In/cMhCKIOxJFJuX7bjZoTbczcLYAMGHL8v35d+WShv9r1dJqNhgoJigIL5wg5zxWVwBeN7w=="],
+    "@use-stall/extensions": ["@use-stall/extensions@0.1.2", "", { "peerDependencies": { "@use-stall/icons": ">=0.2.4", "@use-stall/types": ">=0.11.3", "@use-stall/ui": ">=0.2.5", "react": "^19.0.0", "react-dom": "^19.0.0", "react-router-dom": "^7.0.0", "sonner": "^2.0.0" }, "bin": { "stall-extensions": "cli/bin.js" } }, "sha512-U1RqwtodkOP0ktVqPJmrD8kv1X7x3Qg16af6b83i8AX6rYKQf0I1tZcCmqxitRQBT3YtXv74ZV3M5Yz+BHV9EQ=="],
 
     "@use-stall/icons": ["@use-stall/icons@0.2.4", "", { "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-0NnOEkODA4tGnGNfKIWCRgvSMWCmVn07KdTQdbDCdHmbYxFcrbBe3V2y3ObNXvy5QpSRaHF07hrS3D5UqG5wnw=="],
 
