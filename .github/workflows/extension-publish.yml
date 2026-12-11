@@ -106,11 +106,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: extensions-release
-    concurrency: extensions-release
+    concurrency: extensions-release-${{ matrix.extension }}
     permissions:
       contents: read
     strategy:
-      max-parallel: 1
+      max-parallel: 10
       fail-fast: false
       matrix:
         extension: ${{ fromJSON(needs.plan.outputs.extensions) }}
